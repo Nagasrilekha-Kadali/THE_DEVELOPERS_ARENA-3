@@ -1,0 +1,109 @@
+#Microservices-based Social Media Platform
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.web.bind.annotation.*;
+import javax.persistence.*;
+import javax.validation.constraints.*;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+// Spring Boot Application
+@SpringBootApplication
+public class ECommerceApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(ECommerceApplication.class, args);
+    }
+}
+
+// JPA Entity with relationships
+@Entity
+@Table(name = "products")
+public class Product {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    
+    @NotBlank(message = "Product name is required")
+    @Size(min = 3, max = 100)
+    private String name;
+    
+    @NotBlank(message = "Description is required")
+    private String description;
+    
+    @NotNull(message = "Price is required")
+    @DecimalMin(value = "0.0", inclusive = false)
+    private BigDecimal price;
+    
+    @Min(0)
+    private Integer stockQuantity;
+    
+    @ManyToOne
+    @JoinColumn(name = "category_id")
+    private Category category;
+    
+    // Getters and setters
+}
+
+// Spring Data JPA Repository
+public interface ProductRepository extends JpaRepository<Product, Long> {
+    List<Product> findByCategoryId(Long categoryId);
+    List<Product> findByNameContainingIgnoreCase(String name);
+    List<Product> findByPriceBetween(BigDecimal minPrice, BigDecimal maxPrice);
+}
+
+// REST Controller
+@RestController
+@RequestMapping("/api/products")
+public class ProductController {
+    
+    @Autowired
+    private ProductService productService;
+    
+    @GetMapping
+    public ResponseEntity<List<ProductDTO>> getAllProducts(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        Page<ProductDTO> products = productService.getAllProducts(page, size);
+        return ResponseEntity.ok(products.getContent());
+    }
+    
+    @PostMapping
+    public ResponseEntity<ProductDTO> createProduct(
+            @Valid @RequestBody ProductDTO productDTO) {
+        ProductDTO createdProduct = productService.createProduct(productDTO);
+        return ResponseEntity.status(HttpStatus.CREATED).body(createdProduct);
+    }
+    
+    @GetMapping("/{id}")
+    public ResponseEntity<ProductDTO> getProductById(@PathVariable Long id) {
+        ProductDTO product = productService.getProductById(id);
+        return ResponseEntity.ok(product);
+    }
+}
+
+// Service Layer with business logic
+@Service
+transactional
+public class ProductService {
+    
+    @Autowired
+    private ProductRepository productRepository;
+    
+    @Autowired
+    private ModelMapper modelMapper;
+    
+    public ProductDTO createProduct(ProductDTO productDTO) {
+        Product product = modelMapper.map(productDTO, Product.class);
+        product.setCreatedAt(LocalDateTime.now());
+        Product savedProduct = productRepository.save(product);
+        return modelMapper.map(savedProduct, ProductDTO.class);
+    }
+    
+    public Page<ProductDTO> getAllProducts(int page, int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by("name"));
+        Page<Product> products = productRepository.findAll(pageable);
+        return products.map(product -> modelMapper.map(product, ProductDTO.class));
+    }
+}
